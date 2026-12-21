@@ -10,9 +10,18 @@ These features must work with the existing four-deck audio engine, AutoDJ, strea
 
 ### Progress
 
-**v0.1 (done):** headless four-deck engine, permission-gated `ActionGateway` with audit log, deterministic AutoDJ, AFK mode with emergency stop, takeover hotkey and AutoDJ fallback, BPM/key/energy compatibility scoring with confidence, 35 automated tests.
+**v0.1:** headless four-deck engine, permission-gated `ActionGateway` with audit log, deterministic AutoDJ, AFK mode with emergency stop, takeover hotkey and AutoDJ fallback, BPM/key/energy compatibility scoring with confidence.
 
-**Not started yet:** audio output backend, UI, music providers, broadcasting.
+**v0.2:** playable browser app (`npm start`). Web Audio output with per-deck EQ, fader, crossfader and master limiter; local file library with drag and drop; local BPM detection; waveforms; four deck UIs (play, cue, seek, tempo, sync, EQ, volume, crossfader side); Queue & AutoDJ, AI Assistant (accept/queue suggestions), AFK DJ and Action Log tabs. 52 tests plus a headless-browser smoke test.
+
+**Next up (core):**
+- [ ] Persist library, cues and settings between sessions (IndexedDB)
+- [ ] Headphone cue / second output device (`AudioContext.setSinkId`)
+- [ ] Key detection
+- [ ] Beat grids and phase-aligned sync
+- [ ] Desktop wrapper (Electron or Tauri)
+- [ ] Hot cues and loops
+- [ ] Move BPM analysis into a Web Worker
 
 ---
 
@@ -32,15 +41,15 @@ Build a modular AI DJ assistant that understands the current DJ session and help
 - [x] Music source availability
 - [x] Mixer state
 - [ ] Broadcasting status
-- [ ] Audio levels
+- [x] Audio levels
 
 **Capabilities:**
-- [ ] Recommend the next track (heuristic ranking done; assistant UI to do)
+- [x] Recommend the next track (local heuristic ranking with reasons and confidence)
 - [ ] Search connected music providers
 - [x] Compare track BPM and musical key
 - [ ] Analyse transitions
 - [ ] Recommend cue points
-- [ ] Prepare tracks on available decks
+- [x] Prepare tracks on available decks (accepted suggestions load on a free deck and match tempo)
 - [ ] Recommend loops
 - [ ] Suggest EQ adjustments
 - [ ] Recommend effects
@@ -194,8 +203,8 @@ An optional music analysis subsystem.
 - [ ] Research suitable open-source audio analysis libraries
 
 **Features:**
-- [ ] BPM detection
-- [ ] Beat detection
+- [x] BPM detection
+- [ ] Beat detection (tempo only so far, no beat positions)
 - [ ] Beat-grid generation
 - [ ] Key detection
 - [ ] Genre classification
@@ -323,8 +332,8 @@ Optional listener interaction features.
 ### M. User Experience
 
 New navigation sections:
-- [ ] AI DJ Assistant
-- [ ] AFK DJ
+- [x] AI DJ Assistant
+- [x] AFK DJ
 - [ ] DJ Academy
 - [ ] Microphone Studio
 - [ ] Sampler
@@ -333,7 +342,7 @@ New navigation sections:
 - [ ] Listener Requests
 - [ ] Session Manager
 
-- [ ] Keep the original four-deck workspace accessible
+- [x] Keep the original four-deck workspace accessible
 
 ---
 

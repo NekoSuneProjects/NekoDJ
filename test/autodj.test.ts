@@ -92,3 +92,19 @@ test('goes idle when nothing is left', async () => {
   assert.ok(s.autodj.log().some((e) => e.kind === 'idle'));
   assert.equal(s.autodj.liveDeck, null);
 });
+
+test('crossfade starts from the current crossfader position', async () => {
+  const s = session(2);
+  s.gateway.submit('user', { type: 'loadTrack', deck: 'A', trackId: 't1' });
+  s.gateway.submit('user', { type: 'play', deck: 'A' });
+  s.queue.remove('t1');
+  s.gateway.submit('user', { type: 'setCrossfader', value: 0 });
+  s.autodj.start();
+  const seen: number[] = [];
+  for (let t = 0; t < 32; t += 0.5) {
+    s.tick(0.5);
+    seen.push(s.engine.mixerState().crossfader);
+  }
+  assert.ok(seen.every((v) => v >= 0), 'never jumps back to the A side');
+  assert.equal(seen.at(-1), 1);
+});

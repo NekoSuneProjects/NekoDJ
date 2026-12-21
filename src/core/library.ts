@@ -27,6 +27,12 @@ export class MusicLibrary {
     return t !== undefined && t.available !== false;
   }
 
+  /** Edit user-maintained metadata (key, genre, ...). The id and duration cannot change. */
+  update(id: string, patch: Partial<Omit<Track, 'id' | 'durationSec'>>): void {
+    const t = this.tracks.get(id);
+    if (t) Object.assign(t, patch);
+  }
+
   setAvailability(id: string, available: boolean): void {
     const t = this.tracks.get(id);
     if (t) t.available = available;

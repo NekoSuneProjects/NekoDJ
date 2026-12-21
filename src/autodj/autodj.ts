@@ -40,6 +40,8 @@ export class AutoDj {
   private incoming: DeckId | null = null;
   private fadeElapsed = 0;
   private fadeLength = 0;
+  private fadeFrom = 0;
+  private fadeTo = 0;
   private readonly events: AutoDjEvent[] = [];
 
   constructor(
@@ -105,10 +107,9 @@ export class AutoDj {
     if (this.phase === 'transition' && this.live && this.incoming) {
       this.fadeElapsed += dt;
       const t = Math.min(1, this.fadeElapsed / this.fadeLength);
-      const from = this.sideValue(this.live);
-      this.act({ type: 'setCrossfader', value: from + (-from - from) * t });
+      this.act({ type: 'setCrossfader', value: this.fadeFrom + (this.fadeTo - this.fadeFrom) * t });
       if (t >= 1 || !engine.deck(this.live).playing) {
-        this.act({ type: 'setCrossfader', value: -from });
+        this.act({ type: 'setCrossfader', value: this.fadeTo });
         this.act({ type: 'pause', deck: this.live });
         this.live = this.incoming;
         this.incoming = null;
@@ -157,6 +158,9 @@ export class AutoDj {
     this.act({ type: 'setGain', deck: other, gain: 1 });
     this.act({ type: 'play', deck: other });
     this.incoming = other;
+    // Glide from wherever the crossfader is now (it may have been moved by hand).
+    this.fadeFrom = this.ctx.engine.mixerState().crossfader;
+    this.fadeTo = this.sideValue(other);
     this.fadeElapsed = 0;
     this.fadeLength = Math.max(0.5, Math.min(this.options.transitionSec, this.ctx.engine.remainingSec(live)));
     this.phase = 'transition';

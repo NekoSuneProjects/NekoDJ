@@ -21,6 +21,8 @@ export interface DeckState {
   gain: number;
   eq: Record<EqBand, number>;
   crossfaderSide: CrossfaderSide;
+  /** True while the audio backend is still preparing this deck's audio; time does not advance. */
+  buffering: boolean;
 }
 
 export interface MixerState {
@@ -78,6 +80,7 @@ export class DjEngine {
       gain: 1,
       eq: { low: 0, mid: 0, high: 0 },
       crossfaderSide: sides[id],
+      buffering: false,
     });
     this.decks = { A: make('A'), B: make('B'), C: make('C'), D: make('D') };
   }
@@ -99,6 +102,10 @@ export class DjEngine {
 
   deck(id: DeckId): Readonly<DeckState> {
     return this.decks[id];
+  }
+
+  mixerState(): Readonly<MixerState> {
+    return this.mixer;
   }
 
   snapshot(): EngineSnapshot {
@@ -231,12 +238,17 @@ export class DjEngine {
     this.mixer.master = value;
   }
 
+  /** Set by the audio backend while a track's audio is not ready yet. */
+  setBuffering(id: DeckId, buffering: boolean): void {
+    this.decks[id].buffering = buffering;
+  }
+
   /** Advance playback clock. Called from the scheduler, never from an audio callback. */
   advance(dtSec: number): void {
     assert(inRange(dtSec, 0, 60), `dt must be 0..60s, got ${dtSec}`);
     for (const id of DECK_IDS) {
       const d = this.decks[id];
-      if (!d.playing || !d.track) continue;
+      if (!d.playing || !d.track || d.buffering) continue;
       d.positionSec += dtSec * this.playbackRate(id);
       if (d.positionSec >= d.track.durationSec) {
         d.positionSec = d.track.durationSec;

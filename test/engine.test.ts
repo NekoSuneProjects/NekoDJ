@@ -74,3 +74,15 @@ test('a throwing listener does not break playback', () => {
   e.play('A');
   assert.doesNotThrow(() => e.advance(2));
 });
+
+test('a buffering deck does not advance', () => {
+  const e = new DjEngine();
+  e.loadTrack('A', track('t1'));
+  e.play('A');
+  e.setBuffering('A', true);
+  e.advance(2);
+  assert.equal(e.deck('A').positionSec, 0);
+  e.setBuffering('A', false);
+  e.advance(2);
+  assert.equal(e.deck('A').positionSec, 2);
+});
