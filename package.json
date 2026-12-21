@@ -1,6 +1,6 @@
 {
   "name": "nekodj",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Open-source four-deck DJ workstation: Web Audio decks, AutoDJ, AI AFK mode, permission-gated automation.",
   "type": "module",
   "license": "MIT",

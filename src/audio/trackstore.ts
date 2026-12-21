@@ -3,6 +3,17 @@ import { computePeaks } from '../analysis/waveform.ts';
 import type { Track } from '../core/types.ts';
 import type { BufferSource } from './webaudio.ts';
 
+/**
+ * Where a track's bytes come from (a picked file, a folder handle, a path on the
+ * local server...). Loaded lazily, so a big library never sits in memory.
+ */
+export interface AudioOrigin {
+  name: string;
+  /** Stable identity used to skip duplicates, e.g. a full path or name+size+date. */
+  key: string;
+  load(): Promise<ArrayBuffer>;
+}
+
 export interface ImportedTrack {
   track: Track;
   peaks: Float32Array;
@@ -15,18 +26,39 @@ export function parseFileName(name: string): { artist: string; title: string } {
   return m ? { artist: m[1]!.trim(), title: m[2]!.trim() } : { artist: 'Unknown artist', title: base || 'Untitled' };
 }
 
+/** Decode once and work out duration, BPM (with confidence) and a waveform overview. */
+export async function analyseAudio(ctx: BaseAudioContext, origin: AudioOrigin, id: string): Promise<ImportedTrack & { buffer: AudioBuffer }> {
+  const buffer = await ctx.decodeAudioData(await origin.load());
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+  // Skip a likely-quiet intro; analyse up to 2 minutes.
+  const est = detectBpm(channels, buffer.sampleRate, { offsetSec: Math.min(30, buffer.duration * 0.15), maxSeconds: 120 });
+  const peaks = computePeaks(channels, 1000);
+  const { artist, title } = parseFileName(origin.name);
+  const track: Track = {
+    id,
+    title,
+    artist,
+    durationSec: buffer.duration,
+    source: 'local',
+    ...(est && { bpm: est.bpm, analysisConfidence: est.confidence }),
+  };
+  return { track, peaks, buffer };
+}
+
 /**
- * Keeps the user's local files and a small LRU of decoded audio, so a large
- * library doesn't hold every track in memory at once.
+ * Knows where every track's audio lives and keeps a small LRU of decoded audio.
  */
 export class LocalTrackStore implements BufferSource {
   private readonly ctx: BaseAudioContext;
-  private readonly files = new Map<string, Blob>();
+  private readonly origins = new Map<string, AudioOrigin>();
+  private readonly byKey = new Map<string, string>();
   private readonly decoded = new Map<string, AudioBuffer>();
   private readonly pending = new Map<string, Promise<AudioBuffer | undefined>>();
   private readonly maxDecoded: number;
   /** Track ids that must stay decoded (loaded on decks / next in queue). */
   private pinned = new Set<string>();
+  /** Tracks whose audio couldn't be read; not retried until re-registered or `retry`. */
+  private readonly failed = new Set<string>();
   onError: (trackId: string, message: string) => void = () => {};
 
   constructor(ctx: BaseAudioContext, maxDecoded = 8) {
@@ -34,37 +66,49 @@ export class LocalTrackStore implements BufferSource {
     this.maxDecoded = maxDecoded;
   }
 
-  /** Decode, analyse and register a file. Returns null if it isn't decodable audio. */
-  async import(file: File, id = crypto.randomUUID()): Promise<ImportedTrack | null> {
-    let buffer: AudioBuffer;
-    try {
-      buffer = await this.ctx.decodeAudioData(await file.arrayBuffer());
-    } catch {
-      return null;
-    }
-    const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
-    // Skip a likely-quiet intro; analyse up to 2 minutes.
-    const est = detectBpm(channels, buffer.sampleRate, { offsetSec: Math.min(30, buffer.duration * 0.15), maxSeconds: 120 });
-    const peaks = computePeaks(channels, 1000);
-    const { artist, title } = parseFileName(file.name);
-    this.files.set(id, file);
+  /** Track id already registered for this origin key, if any. */
+  idForKey(key: string): string | undefined {
+    return this.byKey.get(key);
+  }
+
+  /** Register (or re-point) where a track's audio comes from, without decoding it. */
+  register(id: string, origin: AudioOrigin): void {
+    const old = this.origins.get(id);
+    if (old) this.byKey.delete(old.key);
+    this.origins.set(id, origin);
+    this.byKey.set(origin.key, id);
+    this.failed.delete(id);
+  }
+
+  /** Allow another attempt at tracks that failed (e.g. after folder access was granted). */
+  retry(ids?: Iterable<string>): void {
+    if (!ids) this.failed.clear();
+    else for (const id of ids) this.failed.delete(id);
+  }
+
+  hasFailed(id: string): boolean {
+    return this.failed.has(id);
+  }
+
+  unregister(id: string): void {
+    const o = this.origins.get(id);
+    if (o) this.byKey.delete(o.key);
+    this.origins.delete(id);
+    this.decoded.delete(id);
+  }
+
+  /** Decode, analyse and register. Throws if the audio can't be read or decoded. */
+  async import(origin: AudioOrigin, id = crypto.randomUUID()): Promise<ImportedTrack> {
+    const { track, peaks, buffer } = await analyseAudio(this.ctx, origin, id);
+    this.register(id, origin);
     this.remember(id, buffer);
-    const track: Track = {
-      id,
-      title,
-      artist,
-      durationSec: buffer.duration,
-      source: 'local',
-      ...(est && { bpm: est.bpm, analysisConfidence: est.confidence }),
-    };
     return { track, peaks };
   }
 
   get(trackId: string): AudioBuffer | undefined {
     const b = this.decoded.get(trackId);
     if (b) {
-      // refresh LRU position
-      this.decoded.delete(trackId);
+      this.decoded.delete(trackId); // refresh LRU position
       this.decoded.set(trackId, b);
     }
     return b;
@@ -79,16 +123,17 @@ export class LocalTrackStore implements BufferSource {
     if (have) return Promise.resolve(have);
     const inflight = this.pending.get(trackId);
     if (inflight) return inflight;
-    const file = this.files.get(trackId);
-    if (!file) return Promise.resolve(undefined);
-    const p = file
-      .arrayBuffer()
+    const origin = this.origins.get(trackId);
+    if (!origin || this.failed.has(trackId)) return Promise.resolve(undefined);
+    const p = origin
+      .load()
       .then((ab) => this.ctx.decodeAudioData(ab))
       .then((b) => {
         this.remember(trackId, b);
         return b;
       })
       .catch((e: unknown) => {
+        this.failed.add(trackId);
         this.onError(trackId, e instanceof Error ? e.message : String(e));
         return undefined;
       })
@@ -100,7 +145,7 @@ export class LocalTrackStore implements BufferSource {
   /** Keep these decoded (and start decoding them now). */
   pin(trackIds: Iterable<string>): void {
     this.pinned = new Set(trackIds);
-    for (const id of this.pinned) this.request(id);
+    for (const id of this.pinned) if (this.origins.has(id)) this.request(id);
   }
 
   private remember(id: string, buffer: AudioBuffer): void {

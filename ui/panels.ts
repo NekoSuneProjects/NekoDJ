@@ -34,8 +34,11 @@ export class LibraryPanel implements Panel {
   readonly title = 'Library';
   private readonly app: App;
   private search = '';
+  private path = '';
   private body: HTMLElement | null = null;
   private status: HTMLElement | null = null;
+  private folders: HTMLElement | null = null;
+  private pathControls: [HTMLInputElement, HTMLButtonElement] | null = null;
   private off: (() => void) | null = null;
 
   constructor(app: App) {
@@ -43,24 +46,58 @@ export class LibraryPanel implements Panel {
   }
 
   mount(root: HTMLElement): void {
-    const file = h('input', { type: 'file', multiple: true, accept: 'audio/*', style: 'display:none' });
-    file.onchange = () => {
-      void this.app.importFiles([...(file.files ?? [])]);
-      file.value = '';
+    const app = this.app;
+    // Fallback inputs for browsers without lasting file access.
+    const fileInput = h('input', { type: 'file', multiple: true, accept: 'audio/*', style: 'display:none' });
+    fileInput.onchange = () => {
+      app.addSessionFiles([...(fileInput.files ?? [])]);
+      fileInput.value = '';
     };
-    const search = h('input', { type: 'text', placeholder: 'Search title, artist, genre…', value: this.search, style: 'width:260px' });
+    const dirInput = h('input', { type: 'file', multiple: true, style: 'display:none' });
+    dirInput.setAttribute('webkitdirectory', '');
+    dirInput.onchange = () => {
+      app.addSessionFiles([...(dirInput.files ?? [])]);
+      dirInput.value = '';
+    };
+
+    const pathInput = h('input', { type: 'text', value: this.path, style: 'width:280px' });
+    const importPath = () => {
+      this.path = pathInput.value.trim();
+      if (this.path) void app.addFolderPath(this.path);
+    };
+    pathInput.onkeydown = (e) => {
+      if (e.key === 'Enter') importPath();
+    };
+    pathInput.oninput = () => (this.path = pathInput.value);
+
+    const search = h('input', { type: 'text', placeholder: 'Search title, artist, genre…', value: this.search, style: 'width:240px' });
     search.oninput = () => {
       this.search = search.value;
       this.renderRows();
     };
     this.status = h('span', { class: 'hint' });
+    this.folders = h('div');
     this.body = h('tbody');
     root.append(
-      h('div', { class: 'row', style: 'margin-bottom:10px' }, h('button', { class: 'primary', onclick: () => file.click() }, 'Add music…'), file, search, this.status),
-      h('p', { class: 'hint' }, 'Files stay on your computer. BPM is detected automatically; values marked ~ are uncertain. Keys are not detected yet, so type them in (e.g. Am, F#, 8A) to improve suggestions. You can also drop files anywhere on the page.'),
-      h('table', {}, h('thead', {}, h('tr', {}, ...['Title', 'Artist', 'BPM', 'Key', 'Genre', 'Length', 'Load', ''].map((c) => h('th', {}, c)))), this.body),
+      h('div', { class: 'row', style: 'margin-bottom:8px' },
+        h('button', { class: 'primary', onclick: () => void app.pickFiles(() => fileInput.click()) }, 'Add files…'),
+        h('button', { class: 'primary', onclick: () => void app.pickFolder(() => dirInput.click()) }, 'Add folder…'),
+        fileInput, dirInput,
+        h('span', { class: 'hint', style: 'margin-left:8px' }, 'or path:'),
+        pathInput,
+        (this.pathControls = [pathInput, h('button', { onclick: importPath }, 'Import path')])[1],
+      ),
+      h('div', { class: 'row', style: 'margin-bottom:8px' }, search, this.status),
+      h('p', { class: 'hint' }, 'Folders are imported with all their subfolders. Your library is saved in this browser, so it comes back after a reload without re-analysing, and adding the same files again skips them. Files stay on your computer. BPM is detected automatically; ~ means uncertain. Keys are not detected yet: type them in (Am, F#, 8A) for better suggestions. You can also drop files or folders anywhere on the page.'),
+      this.folders,
+      h('table', {}, h('thead', {}, h('tr', {}, ...['Title', 'Artist', 'BPM', 'Key', 'Genre', 'Length', 'Load', '', ''].map((c) => h('th', {}, c)))), this.body),
+      h('div', { class: 'row', style: 'margin-top:12px;justify-content:flex-end' },
+        h('button', { class: 'small', onclick: () => {
+          if (confirm('Remove every track and folder from the NekoDJ library? Your music files are not touched.')) void app.clearLibrary();
+        } }, 'Clear library'),
+      ),
     );
-    this.off = this.app.onLibraryChange(() => this.renderRows());
+    this.off = app.onLibraryChange(() => this.renderRows());
     this.renderRows();
   }
 
@@ -68,12 +105,55 @@ export class LibraryPanel implements Panel {
     this.off?.();
   }
 
+  private renderFolders(): void {
+    if (!this.folders) return;
+    const app = this.app;
+    const roots = [...app.roots.values()].sort((a, b) => a.addedAt - b.addedAt);
+    if (roots.length === 0) {
+      this.folders.replaceChildren();
+      return;
+    }
+    this.folders.replaceChildren(
+      h('h3', {}, 'Folders'),
+      h('table', { style: 'margin-bottom:12px' }, h('tbody', {}, ...roots.map((r) => {
+        const locked = app.lockedRoots.has(r.id);
+        return h('tr', {},
+          h('td', {}, h('b', {}, r.name)),
+          h('td', { class: 'hint' }, r.path ?? 'picked in browser'),
+          h('td', { class: 'num' }, `${app.rootTrackCount(r.id)} tracks`),
+          h('td', {}, locked ? h('span', { class: 'pill warn', title: r.kind === 'path' ? 'Start NekoDJ with npm start, then Reconnect' : 'The browser needs your OK to read this folder again' }, 'needs reconnect') : h('span', { class: 'pill ok' }, 'connected')),
+          h('td', {}, h('div', { class: 'row' },
+            locked ? h('button', { class: 'small primary', onclick: () => void app.reconnect(r.id) }, 'Reconnect') : null,
+            h('button', { class: 'small', title: 'Import new files from this folder', onclick: () => void app.rescan(r.id) }, 'Rescan'),
+            h('button', { class: 'small', title: 'Remove this folder and its tracks from the library', onclick: () => {
+              if (confirm(`Remove "${r.name}" and its ${app.rootTrackCount(r.id)} tracks from the library? The files are not touched.`)) void app.removeRoot(r.id);
+            } }, 'Remove'),
+          )),
+        );
+      }))),
+    );
+  }
+
   private renderRows(): void {
     if (!this.body || !this.status) return;
-    const { library } = this.app.session;
-    const { done, total } = this.app.importing;
-    this.status.textContent = total ? `Analysing ${done + 1} of ${total}…` : `${library.all().length} tracks`;
-    const rows = library.search(this.search).map((t) => {
+    const app = this.app;
+    const { library } = app.session;
+    const p = app.importing;
+    this.status.replaceChildren(
+      p.active
+        ? h('span', {}, `Importing ${p.label}: ${p.done} of ${p.total} (${p.added} new, ${p.skipped} already in library${p.failed ? `, ${p.failed} unreadable` : ''}) `,
+            h('button', { class: 'small', onclick: () => app.cancelImports() }, 'Cancel'))
+        : `${library.all().length} tracks`,
+    );
+    this.renderFolders();
+    if (this.pathControls) {
+      const [input, btn] = this.pathControls;
+      input.disabled = btn.disabled = !app.serverOk;
+      input.placeholder = app.serverOk ? 'Folder path, e.g. D:\\Music' : 'Folder paths need "npm start"';
+    }
+    const all = library.search(this.search);
+    const shown = all.slice(0, 500);
+    const rows = shown.map((t) => {
       const key = h('input', { type: 'text', value: t.key ?? '', placeholder: '—' });
       key.onchange = () => {
         const v = key.value.trim();
@@ -83,15 +163,23 @@ export class LibraryPanel implements Panel {
         }
         key.classList.remove('invalid');
         library.update(t.id, { key: v || undefined });
+        app.saveTrack(t.id);
       };
       const genre = h('input', { type: 'text', value: t.genre ?? '', placeholder: '—' });
-      genre.onchange = () => library.update(t.id, { genre: genre.value.trim() || undefined });
-      const loadBtns = DECK_IDS.map((d) =>
-        h('button', { class: 'small', title: `Load on deck ${d}`, onclick: () => this.app.act({ type: 'loadTrack', deck: d, trackId: t.id }) }, d),
-      );
+      genre.onchange = () => {
+        library.update(t.id, { genre: genre.value.trim() || undefined });
+        app.saveTrack(t.id);
+      };
+      const load = async (deck: (typeof DECK_IDS)[number]) => {
+        await app.ensureAccess(t.id);
+        app.act({ type: 'loadTrack', deck, trackId: t.id });
+      };
+      const loadBtns = DECK_IDS.map((d) => h('button', { class: 'small', title: `Load on deck ${d}`, onclick: () => void load(d) }, d));
+      const offline = t.available === false;
+      const why = app.originKind(t.id) === 'session' ? 'Add this file again to play it (this browser could not keep access)' : 'Not reachable right now: reconnect its folder, or click Load to grant access';
       return h(
         'tr',
-        { style: t.available === false ? 'opacity:0.4' : '' },
+        { style: offline ? 'opacity:0.45' : '', title: offline ? why : '' },
         h('td', {}, t.title),
         h('td', {}, t.artist),
         bpmCell(t),
@@ -99,11 +187,16 @@ export class LibraryPanel implements Panel {
         h('td', {}, genre),
         h('td', { class: 'num' }, fmtTime(t.durationSec)),
         h('td', {}, h('div', { class: 'row' }, ...loadBtns)),
-        h('td', {}, h('button', { class: 'small', onclick: () => this.app.act({ type: 'queueAdd', trackId: t.id }) && toast(`Queued "${t.title}"`, 'info') }, '+ Queue')),
+        h('td', {}, h('button', { class: 'small', onclick: async () => {
+          await app.ensureAccess(t.id);
+          if (app.act({ type: 'queueAdd', trackId: t.id })) toast(`Queued "${t.title}"`, 'info');
+        } }, '+ Queue')),
+        h('td', {}, h('button', { class: 'small', title: 'Remove from library (the file is not touched)', onclick: () => void app.removeTrack(t.id) }, '✕')),
       );
     });
     this.body.replaceChildren(...rows);
-    if (rows.length === 0) this.body.append(h('tr', {}, h('td', { colspan: 8, class: 'hint' }, 'No tracks yet. Click "Add music…" or drop audio files here.')));
+    if (all.length > shown.length) this.body.append(h('tr', {}, h('td', { colspan: 9, class: 'hint' }, `Showing ${shown.length} of ${all.length}. Search to narrow it down.`)));
+    if (rows.length === 0) this.body.append(h('tr', {}, h('td', { colspan: 9, class: 'hint' }, library.all().length ? 'No tracks match your search.' : 'No tracks yet. Add files, a folder, or a folder path above.')));
   }
 }
 

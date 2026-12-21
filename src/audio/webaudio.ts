@@ -7,6 +7,8 @@ export interface BufferSource {
   get(trackId: string): AudioBuffer | undefined;
   /** Ask for a track to be decoded. Must not block. */
   request(trackId: string): void;
+  /** True if the track's audio could not be read; the backend stops waiting for it. */
+  hasFailed(trackId: string): boolean;
 }
 
 interface DeckChain {
@@ -92,7 +94,7 @@ export class WebAudioBackend {
       if (trackId && !buffer) this.buffers.request(trackId);
 
       // Hold the engine clock while audio is still decoding, so nothing is skipped.
-      const buffering = d.playing && trackId !== null && !buffer;
+      const buffering = d.playing && trackId !== null && !buffer && !this.buffers.hasFailed(trackId);
       if (d.buffering !== buffering) this.engine.setBuffering(id, buffering);
 
       const view = { trackId, playing: d.playing, positionSec: d.positionSec, rate: this.engine.playbackRate(id) };

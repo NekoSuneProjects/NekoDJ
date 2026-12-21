@@ -33,6 +33,14 @@ export class MusicLibrary {
     if (t) Object.assign(t, patch);
   }
 
+  remove(id: string): boolean {
+    return this.tracks.delete(id);
+  }
+
+  clear(): void {
+    this.tracks.clear();
+  }
+
   setAvailability(id: string, available: boolean): void {
     const t = this.tracks.get(id);
     if (t) t.available = available;

@@ -96,7 +96,23 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   dragDepth = 0;
   drop.classList.remove('show');
-  void app.importFiles([...(e.dataTransfer?.files ?? [])]);
+  const dt = e.dataTransfer;
+  if (!dt) return;
+  // Handles must be requested synchronously, before the drop event ends.
+  const items = [...dt.items].filter((i) => i.kind === 'file');
+  if (items.length && items.every((i) => i.getAsFileSystemHandle)) {
+    const pending = items.map((i) => i.getAsFileSystemHandle!());
+    void Promise.all(pending).then(async (handles) => {
+      const files: FileSystemFileHandle[] = [];
+      for (const hd of handles) {
+        if (hd?.kind === 'directory') await app.addFolderHandle(hd as FileSystemDirectoryHandle);
+        else if (hd?.kind === 'file') files.push(hd as FileSystemFileHandle);
+      }
+      if (files.length) await app.addFileHandles(files);
+    });
+  } else {
+    app.addSessionFiles([...dt.files]);
+  }
 });
 
 // Browsers only allow audio after a user gesture.
@@ -107,6 +123,7 @@ $('start-btn').onclick = async () => {
 };
 if (app.ctx.state === 'running') overlay.classList.add('hidden');
 app.start();
+void app.init();
 
 // Debugging handle for the browser console (e.g. nekodj.session.engine.snapshot()).
 (window as unknown as { nekodj: App }).nekodj = app;

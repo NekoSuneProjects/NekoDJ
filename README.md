@@ -14,7 +14,13 @@ npm start         # opens a dev server at http://localhost:5173
 ```
 
 1. Click **Click to start audio** (browsers need a click before playing sound).
-2. **Library → Add music…** (or drag audio files onto the page). Files stay on your computer; BPM is detected locally.
+2. **Library**: add music in any of these ways (subfolders are included):
+   - **Add files…**: pick one or more files.
+   - **Add folder…**: pick a folder in the browser.
+   - **Folder path**: type a path such as `D:\Music` and press Enter (needs `npm start`).
+   - Drag files or folders onto the page.
+
+   Files stay on your computer, and BPM is detected locally. The library is **saved in the browser** (IndexedDB), so it comes back after a reload without re-analysing. Adding the same files or folder again skips what's already there, and **Rescan** imports only new files.
 3. Press **A** / **B** on a track to load it on a deck, then ▶. Use tempo, EQ, volume, the crossfader, **SYNC** and **CUE/SET**. Click the waveform to seek.
 4. **Queue & AutoDJ**: queue tracks and start AutoDJ for automatic crossfades.
 5. **AI Assistant**: ranked next-track suggestions with reasons, warnings and confidence. Nothing changes until you press **Accept**.
@@ -23,7 +29,7 @@ npm start         # opens a dev server at http://localhost:5173
 
 `npm run build` produces a static build; open `ui/index.html` directly.
 
-Other scripts: `npm test` (52 tests), `npm run typecheck`, `npm run demo` (headless 10-minute AFK simulation).
+Other scripts: `npm test` (55 tests), `npm run typecheck`, `npm run demo` (headless 10-minute AFK simulation).
 
 ## What's inside
 
@@ -36,7 +42,8 @@ Other scripts: `npm test` (52 tests), `npm run typecheck`, `npm run demo` (headl
 | `src/ai/afk.ts` | **AFK DJ mode.** An AI planner curates the queue within user limits while AutoDJ performs the mix. Emergency stop, takeover hotkey, planner timeouts, validation of AI picks, activity log, automatic fallback to AutoDJ. |
 | `src/ai/planner.ts` | Backend-independent `AiPlanner` interface plus a local, offline `HeuristicPlanner`. No cloud AI is required. |
 | `src/analysis` | Local BPM detection (onset envelope + autocorrelation) with confidence, waveform overviews, BPM/Camelot key/energy compatibility scoring and transition warnings. |
-| `ui/` | Plain TypeScript + DOM interface, bundled with esbuild. |
+| `ui/` | Plain TypeScript + DOM interface, bundled with esbuild. Saved library in IndexedDB (`ui/persist.ts`). |
+| `scripts/server.ts` | Local server used by `npm start`. Serves the UI and imports music by folder path. Listens on 127.0.0.1 only, requires an app header and a localhost Host header, and serves only audio files inside folders you added. |
 
 ## Design rules
 
@@ -49,7 +56,8 @@ Other scripts: `npm test` (52 tests), `npm run typecheck`, `npm run demo` (headl
 ## Known limitations
 
 - Runs in the browser (Chrome/Edge). No desktop wrapper yet, and only one audio output, so there is **no headphone cueing** yet.
-- Local files only; nothing is saved between page reloads (library, cues and settings are lost).
+- Local files only. The library (tracks, BPM, waveforms, keys, genres, folders) is saved; cue points, queue and settings are not yet.
+- Folders picked in the browser may need one click on **Reconnect** after a browser restart (a browser security rule). Folder-path imports reconnect automatically while `npm start` is running. In browsers without the File System Access API (e.g. Firefox), picked files are remembered but must be added again to play; they are re-linked, not re-analysed.
 - **Key is not detected**: type keys into the Library to get harmonic suggestions. Genre and energy are also manual or missing.
 - BPM detection can report half or double tempo (e.g. 87 for a 174 DnB track) and assumes a steady tempo. There are no beat grids, so **SYNC matches tempo, not phase**.
 - AutoDJ uses decks A and B with a fixed-length crossfade: no phrase alignment, EQ or filter transitions.

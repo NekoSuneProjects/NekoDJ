@@ -14,8 +14,11 @@ These features must work with the existing four-deck audio engine, AutoDJ, strea
 
 **v0.2:** playable browser app (`npm start`). Web Audio output with per-deck EQ, fader, crossfader and master limiter; local file library with drag and drop; local BPM detection; waveforms; four deck UIs (play, cue, seek, tempo, sync, EQ, volume, crossfader side); Queue & AutoDJ, AI Assistant (accept/queue suggestions), AFK DJ and Action Log tabs. 52 tests plus a headless-browser smoke test.
 
+**v0.3:** add files, whole folders (recursive) or a typed folder path; drag and drop folders; the library is saved in IndexedDB and restored without re-analysis; duplicates are skipped; folder rescan imports only new files; reconnect flow for browser folder access; remove tracks/folders, clear library; local server with path-import API and security tests.
+
 **Next up (core):**
-- [ ] Persist library, cues and settings between sessions (IndexedDB)
+- [x] Persist the library between sessions (IndexedDB)
+- [ ] Persist cues, queue and settings
 - [ ] Headphone cue / second output device (`AudioContext.setSinkId`)
 - [ ] Key detection
 - [ ] Beat grids and phase-aligned sync
