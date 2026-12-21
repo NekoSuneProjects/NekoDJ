@@ -1,0 +1,17 @@
+{
+  "name": "nekodj",
+  "version": "0.1.0",
+  "description": "Open-source four-deck DJ workstation core: deck engine, permission-gated actions, AutoDJ and AI AFK mode.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=23.6" },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc",
+    "demo": "node examples/afk-demo.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
